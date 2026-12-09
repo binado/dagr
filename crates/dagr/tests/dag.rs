@@ -642,3 +642,66 @@ fn path_panics_on_unknown_to() {
 fn path_panics_on_unknown_self_path() {
     let _ = diamond().path(n(4), n(4));
 }
+
+#[test]
+fn layers_of_empty_graph_is_empty() {
+    let dag = Dag::new();
+    assert_eq!(dag.layers(), Vec::<Vec<Node>>::new());
+}
+
+#[test]
+fn layers_of_isolated_nodes_is_single_wave() {
+    let dag = Dag::from_edges(3, []).unwrap();
+    assert_eq!(dag.layers(), vec![vec![n(0), n(1), n(2)]]);
+}
+
+#[test]
+fn layers_of_chain_has_one_node_per_layer() {
+    let dag = Dag::from_edges(4, [(n(0), n(1)), (n(1), n(2)), (n(2), n(3))]).unwrap();
+    assert_eq!(
+        dag.layers(),
+        vec![vec![n(0)], vec![n(1)], vec![n(2)], vec![n(3)]]
+    );
+}
+
+#[test]
+fn layers_of_diamond() {
+    let dag = diamond();
+    assert_eq!(dag.layers(), vec![vec![n(0)], vec![n(1), n(2)], vec![n(3)]]);
+}
+
+#[test]
+fn layers_respects_transitive_edge() {
+    let dag = Dag::from_edges(3, [(n(0), n(1)), (n(0), n(2)), (n(1), n(2))]).unwrap();
+    assert_eq!(dag.layers(), vec![vec![n(0)], vec![n(1)], vec![n(2)]]);
+}
+
+#[test]
+fn layers_handles_out_of_order_labels_and_disconnected_components() {
+    let dag = Dag::from_edges(4, [(n(2), n(0)), (n(1), n(0))]).unwrap();
+    assert_eq!(dag.layers(), vec![vec![n(1), n(2), n(3)], vec![n(0)]]);
+}
+
+#[test]
+fn layers_matches_ready_waves_and_is_order_invariant_on_random_dags() {
+    let mut rng = Rng(0x9e37_79b9_7f4a_7c15);
+    for _ in 0..200 {
+        let (count, mut edge_list) = random_dag(&mut rng);
+        let dag = Dag::from_edges(count, edge_list.iter().copied()).unwrap();
+        let layers = dag.layers();
+
+        let mut done = BTreeSet::new();
+        let mut expected_waves = Vec::new();
+        while done.len() < count {
+            let wave: Vec<Node> = dag.ready(&done).collect();
+            assert_ne!(wave, [] as [Node; 0]);
+            done.extend(wave.iter().copied());
+            expected_waves.push(wave);
+        }
+        assert_eq!(layers, expected_waves);
+
+        rng.shuffle(&mut edge_list);
+        let rebuilt = Dag::from_edges(count, edge_list).unwrap();
+        assert_eq!(rebuilt.layers(), layers);
+    }
+}
