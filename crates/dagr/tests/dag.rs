@@ -405,3 +405,51 @@ fn prune_only_skips_the_pruned_nodes_children() {
     assert_eq!(walk.next(), Some(n(3)));
     assert_eq!(walk.next(), None);
 }
+
+#[test]
+fn edge_count_tracks_additions_duplicates_and_rejected_cycles() {
+    let empty = Dag::new();
+    assert_eq!(empty.edge_count(), 0);
+
+    let mut dag = Dag::with_nodes(3);
+    assert_eq!(dag.edge_count(), 0);
+
+    dag.add_edge(n(0), n(1)).unwrap();
+    assert_eq!(dag.edge_count(), 1);
+    dag.add_edge(n(1), n(2)).unwrap();
+    assert_eq!(dag.edge_count(), 2);
+
+    // Duplicate edge leaves count unchanged.
+    dag.add_edge(n(0), n(1)).unwrap();
+    assert_eq!(dag.edge_count(), 2);
+
+    // Rejected cycle-closing edge leaves count unchanged.
+    assert_eq!(
+        dag.add_edge(n(2), n(0)),
+        Err(WouldCycle {
+            parent: n(2),
+            child: n(0)
+        })
+    );
+    assert_eq!(dag.edge_count(), 2);
+}
+
+#[test]
+fn edge_count_matches_edges_count_across_graphs() {
+    let dag = diamond();
+    assert_eq!(dag.edge_count(), dag.edges().count());
+
+    let (sub, _) = dag.subgraph([n(0), n(1), n(3)]);
+    assert_eq!(sub.edge_count(), sub.edges().count());
+
+    let (empty_sub, _) = dag.subgraph([]);
+    assert_eq!(empty_sub.edge_count(), 0);
+    assert_eq!(empty_sub.edge_count(), empty_sub.edges().count());
+
+    let mut rng = Rng(0x517c_c1b7_2722_0a95);
+    for _ in 0..100 {
+        let (count, edge_list) = random_dag(&mut rng);
+        let random = Dag::from_edges(count, edge_list).unwrap();
+        assert_eq!(random.edge_count(), random.edges().count());
+    }
+}

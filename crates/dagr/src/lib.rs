@@ -159,6 +159,12 @@ impl Dag {
         self.len() == 0
     }
 
+    /// The number of edges.
+    #[must_use]
+    pub fn edge_count(&self) -> usize {
+        self.graph.edge_count()
+    }
+
     /// Whether `node` is in the graph, that is, whether its index is below
     /// [`Dag::len`].
     #[must_use]
