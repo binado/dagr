@@ -233,6 +233,64 @@ impl Dag {
         self.neighbors(node, Outgoing)
     }
 
+    /// The number of direct parents of `node`.
+    ///
+    /// # Panics
+    ///
+    /// Panics if `node` is not in the graph.
+    #[must_use]
+    pub fn parent_count(&self, node: Node) -> usize {
+        self.neighbor_count(node, Incoming)
+    }
+
+    /// The number of direct children of `node`.
+    ///
+    /// # Panics
+    ///
+    /// Panics if `node` is not in the graph.
+    #[must_use]
+    pub fn child_count(&self, node: Node) -> usize {
+        self.neighbor_count(node, Outgoing)
+    }
+
+    /// Nodes with no parents, in ascending order.
+    ///
+    /// ```
+    /// use dagr::{Dag, Node};
+    ///
+    /// let [a, b, c] = [0, 1, 2].map(Node::new);
+    /// let dag = Dag::from_edges(3, [(a, b), (c, b)])?;
+    /// assert_eq!(dag.roots().collect::<Vec<_>>(), [a, c]);
+    /// # Ok::<(), dagr::WouldCycle>(())
+    /// ```
+    pub fn roots(&self) -> impl Iterator<Item = Node> + '_ {
+        self.nodes().filter(|&node| {
+            self.graph
+                .neighbors_directed(node.petgraph(), Incoming)
+                .next()
+                .is_none()
+        })
+    }
+
+    /// Nodes with no children, in ascending order.
+    ///
+    /// ```
+    /// use dagr::{Dag, Node};
+    ///
+    /// let [a, b, c] = [0, 1, 2].map(Node::new);
+    /// let dag = Dag::from_edges(3, [(a, b), (a, c)])?;
+    /// assert_eq!(dag.leaves().collect::<Vec<_>>(), [b, c]);
+    /// # Ok::<(), dagr::WouldCycle>(())
+    /// ```
+    pub fn leaves(&self) -> impl Iterator<Item = Node> + '_ {
+        self.nodes().filter(|&node| {
+            self.graph
+                .neighbors_directed(node.petgraph(), Outgoing)
+                .next()
+                .is_none()
+        })
+    }
+
     /// The given nodes and all their transitive parents.
     ///
     /// ```
@@ -302,7 +360,7 @@ impl Dag {
     /// # Ok::<(), dagr::WouldCycle>(())
     /// ```
     pub fn topological(&self) -> impl Iterator<Item = Node> + '_ {
-        let mut waiting: Vec<usize> = self.nodes().map(|n| self.parents(n).count()).collect();
+        let mut waiting: Vec<usize> = self.nodes().map(|n| self.parent_count(n)).collect();
         let mut ready: BinaryHeap<Reverse<Node>> = self
             .nodes()
             .filter(|n| waiting[n.0] == 0)
@@ -412,6 +470,14 @@ impl Dag {
             .collect();
         nodes.sort_unstable();
         nodes.into_iter()
+    }
+
+    #[track_caller]
+    fn neighbor_count(&self, node: Node, direction: Direction) -> usize {
+        self.check(node);
+        self.graph
+            .neighbors_directed(node.petgraph(), direction)
+            .count()
     }
 
     #[track_caller]

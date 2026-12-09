@@ -453,3 +453,83 @@ fn edge_count_matches_edges_count_across_graphs() {
         assert_eq!(random.edge_count(), random.edges().count());
     }
 }
+
+#[test]
+fn parent_and_child_count_match_neighbors() {
+    let dag = diamond();
+    assert_eq!(
+        dag.nodes().map(|v| dag.parent_count(v)).collect::<Vec<_>>(),
+        [0, 1, 1, 2]
+    );
+    assert_eq!(
+        dag.nodes().map(|v| dag.child_count(v)).collect::<Vec<_>>(),
+        [2, 1, 1, 0]
+    );
+
+    let dup = Dag::from_edges(2, [(n(0), n(1)), (n(0), n(1))]).unwrap();
+    assert_eq!(dup.parent_count(n(0)), 0);
+    assert_eq!(dup.parent_count(n(1)), 1);
+    assert_eq!(dup.child_count(n(0)), 1);
+    assert_eq!(dup.child_count(n(1)), 0);
+
+    let isolated = Dag::with_nodes(3);
+    for node in isolated.nodes() {
+        assert_eq!(isolated.parent_count(node), 0);
+        assert_eq!(isolated.child_count(node), 0);
+    }
+
+    let mut rng = Rng(0x517c_c1b7_2722_0a95);
+    for _ in 0..200 {
+        let (count, edge_list) = random_dag(&mut rng);
+        let dag = Dag::from_edges(count, edge_list).unwrap();
+        for node in dag.nodes() {
+            assert_eq!(dag.parent_count(node), dag.parents(node).count());
+            assert_eq!(dag.child_count(node), dag.children(node).count());
+        }
+    }
+}
+
+#[test]
+#[should_panic(expected = "node 4 is not in this graph of 4 nodes")]
+fn parent_count_panics_on_an_unknown_node() {
+    let _ = diamond().parent_count(n(4));
+}
+
+#[test]
+#[should_panic(expected = "node 4 is not in this graph of 4 nodes")]
+fn child_count_panics_on_an_unknown_node() {
+    let _ = diamond().child_count(n(4));
+}
+
+#[test]
+fn roots_and_leaves_cover_boundary_nodes_in_ascending_order() {
+    let empty = Dag::new();
+    assert_eq!(empty.roots().count(), 0);
+    assert_eq!(empty.leaves().count(), 0);
+
+    let isolated = Dag::with_nodes(3);
+    assert_eq!(isolated.roots().collect::<Vec<_>>(), [n(0), n(1), n(2)]);
+    assert_eq!(isolated.leaves().collect::<Vec<_>>(), [n(0), n(1), n(2)]);
+
+    let chain = Dag::from_edges(3, [(n(0), n(1)), (n(1), n(2))]).unwrap();
+    assert_eq!(chain.roots().collect::<Vec<_>>(), [n(0)]);
+    assert_eq!(chain.leaves().collect::<Vec<_>>(), [n(2)]);
+
+    let dag = diamond();
+    assert_eq!(dag.roots().collect::<Vec<_>>(), [n(0)]);
+    assert_eq!(dag.leaves().collect::<Vec<_>>(), [n(3)]);
+
+    let disconnected = Dag::from_edges(4, [(n(3), n(1)), (n(2), n(0))]).unwrap();
+    assert_eq!(disconnected.roots().collect::<Vec<_>>(), [n(2), n(3)]);
+    assert_eq!(disconnected.leaves().collect::<Vec<_>>(), [n(0), n(1)]);
+
+    let mut rng = Rng(0x243f_6a88_85a3_08d3);
+    for _ in 0..200 {
+        let (count, edge_list) = random_dag(&mut rng);
+        let dag = Dag::from_edges(count, edge_list).unwrap();
+        let expected_roots: Vec<Node> = dag.nodes().filter(|&v| dag.parent_count(v) == 0).collect();
+        let expected_leaves: Vec<Node> = dag.nodes().filter(|&v| dag.child_count(v) == 0).collect();
+        assert_eq!(dag.roots().collect::<Vec<_>>(), expected_roots);
+        assert_eq!(dag.leaves().collect::<Vec<_>>(), expected_leaves);
+    }
+}
