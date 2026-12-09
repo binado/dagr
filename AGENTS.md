@@ -11,7 +11,7 @@ Repo-wide guidance for AI agents. Crate-specific rules live in `crates/<crate>/A
 
 ## Commands
 
-MSRV is Rust 1.88.
+MSRV is Rust 1.85.
 
 ```bash
 mise run ci                                # format-check + lint + test + build + doc
