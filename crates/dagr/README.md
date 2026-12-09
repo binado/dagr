@@ -35,5 +35,5 @@ assert_eq!(dag.ready(&done).collect::<Vec<_>>(), [build]);
 Not provided: node or edge weights, removing nodes or edges, serde support, and
 a CLI.
 
-MSRV is Rust 1.88. Licensed under MIT. See the
+MSRV is Rust 1.85. Licensed under MIT. See the
 [repository](https://github.com/binado/dagr) for the workspace.

@@ -23,7 +23,7 @@ a CLI. See the [crate README](crates/dagr/README.md) for more.
 
 ## Setup
 
-Install [Rust](https://rustup.rs/) 1.88 or newer and
+Install [Rust](https://rustup.rs/) 1.85 or newer and
 [mise](https://mise.jdx.dev/), then install prek and register the hooks:
 
 ```console
