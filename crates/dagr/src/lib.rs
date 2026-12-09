@@ -434,6 +434,56 @@ impl Dag {
         })
     }
 
+    /// Partition every node into topological waves, each in ascending order.
+    ///
+    /// Layer `0` contains all nodes with no parents; each subsequent layer
+    /// contains the nodes whose parents all appear in earlier layers.
+    ///
+    /// ```
+    /// use dagr::{Dag, Node};
+    ///
+    /// let [a, b, c, d] = [0, 1, 2, 3].map(Node::new);
+    /// let dag = Dag::from_edges(4, [(a, b), (a, c), (b, d), (c, d)])?;
+    /// assert_eq!(dag.layers(), vec![vec![a], vec![b, c], vec![d]]);
+    /// # Ok::<(), dagr::WouldCycle>(())
+    /// ```
+    #[must_use]
+    pub fn layers(&self) -> Vec<Vec<Node>> {
+        if self.is_empty() {
+            return Vec::new();
+        }
+        let mut waiting: Vec<usize> = self
+            .nodes()
+            .map(|n| {
+                self.graph
+                    .neighbors_directed(n.petgraph(), Incoming)
+                    .count()
+            })
+            .collect();
+        let mut depth = vec![0usize; self.len()];
+        let mut queue: VecDeque<Node> = self.nodes().filter(|n| waiting[n.0] == 0).collect();
+        let mut max_depth = 0;
+        while let Some(node) = queue.pop_front() {
+            let next_depth = depth[node.0] + 1;
+            for child in self.graph.neighbors_directed(node.petgraph(), Outgoing) {
+                let index = child.index();
+                if next_depth > depth[index] {
+                    depth[index] = next_depth;
+                    max_depth = max_depth.max(next_depth);
+                }
+                waiting[index] -= 1;
+                if waiting[index] == 0 {
+                    queue.push_back(Node(index));
+                }
+            }
+        }
+        let mut layers = vec![Vec::new(); max_depth + 1];
+        for node in self.nodes() {
+            layers[depth[node.0]].push(node);
+        }
+        layers
+    }
+
     /// The graph induced by `keep`, renumbered so that the `i`-th kept node
     /// in ascending order becomes `Node::new(i)`, and the old node for each
     /// new index. Duplicates in `keep` count once.
