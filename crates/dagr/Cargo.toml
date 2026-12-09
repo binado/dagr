@@ -13,3 +13,6 @@ include = ["src/**", "README.md", "LICENSE"]
 [lints]
 workspace = true
 
+
+[dependencies]
+petgraph = { version = "0.8.3", default-features = false }
