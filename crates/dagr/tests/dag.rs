@@ -533,3 +533,112 @@ fn roots_and_leaves_cover_boundary_nodes_in_ascending_order() {
         assert_eq!(dag.leaves().collect::<Vec<_>>(), expected_leaves);
     }
 }
+
+#[test]
+fn path_to_self_returns_single_node() {
+    let dag = diamond();
+    for node in dag.nodes() {
+        assert_eq!(dag.path(node, node), Some(vec![node]));
+    }
+}
+
+#[test]
+fn path_returns_none_when_unreachable() {
+    // 0 -> 1, and node 2 is disconnected.
+    let dag = Dag::from_edges(3, [(n(0), n(1))]).unwrap();
+    assert_eq!(dag.path(n(1), n(0)), None);
+    assert_eq!(dag.path(n(0), n(2)), None);
+    assert_eq!(dag.path(n(2), n(1)), None);
+}
+
+#[test]
+fn path_follows_direct_edge() {
+    let dag = diamond();
+    assert_eq!(dag.path(n(0), n(1)), Some(vec![n(0), n(1)]));
+    assert_eq!(dag.path(n(2), n(3)), Some(vec![n(2), n(3)]));
+}
+
+#[test]
+fn path_prefers_shorter_path_over_smaller_first_step() {
+    // 0 -> 1 -> 2 -> 4 (length 4) vs 0 -> 3 -> 4 (length 3)
+    let dag = Dag::from_edges(
+        5,
+        [
+            (n(0), n(1)),
+            (n(1), n(2)),
+            (n(2), n(4)),
+            (n(0), n(3)),
+            (n(3), n(4)),
+        ],
+    )
+    .unwrap();
+    assert_eq!(dag.path(n(0), n(4)), Some(vec![n(0), n(3), n(4)]));
+}
+
+#[test]
+fn path_breaks_equal_length_ties_lexicographically_regardless_of_insertion_order() {
+    // 0 -> 1 -> 4 -> 5 vs 0 -> 2 -> 3 -> 5
+    let forward = [
+        (n(0), n(1)),
+        (n(1), n(4)),
+        (n(4), n(5)),
+        (n(0), n(2)),
+        (n(2), n(3)),
+        (n(3), n(5)),
+    ];
+    let reversed: Vec<_> = forward.iter().copied().rev().collect();
+    for edge_list in [forward.as_slice(), reversed.as_slice()] {
+        let dag = Dag::from_edges(6, edge_list.iter().copied()).unwrap();
+        assert_eq!(dag.path(n(0), n(5)), Some(vec![n(0), n(1), n(4), n(5)]));
+    }
+}
+
+#[test]
+fn path_on_deep_layered_diamond_breaks_ties_ascending() {
+    let (dag, root, sink) = layered_diamond(20);
+    let expected: Vec<Node> = std::iter::once(root)
+        .chain((0..20).map(|i| n(2 * i + 1)))
+        .chain(std::iter::once(sink))
+        .collect();
+    assert_eq!(expected.len(), 22);
+    assert_eq!(dag.path(root, sink), Some(expected));
+}
+
+#[test]
+fn path_explains_cycle_rejection_on_random_dags() {
+    let mut rng = Rng(99);
+    for _ in 0..50 {
+        let (count, edge_list) = random_dag(&mut rng);
+        let mut dag = Dag::from_edges(count, edge_list).unwrap();
+        for u in 0..count {
+            for v in 0..count {
+                if let Err(WouldCycle { parent, child }) = dag.add_edge(n(u), n(v)) {
+                    let path = dag.path(child, parent).expect("cycle must have a path");
+                    assert_eq!(path.first(), Some(&child));
+                    assert_eq!(path.last(), Some(&parent));
+                    for pair in path.windows(2) {
+                        assert!(dag.has_edge(pair[0], pair[1]));
+                    }
+                }
+            }
+        }
+    }
+}
+
+#[test]
+#[should_panic(expected = "node 4 is not in this graph of 4 nodes")]
+fn path_panics_on_unknown_from() {
+    let _ = diamond().path(n(4), n(0));
+}
+
+#[test]
+#[should_panic(expected = "node 4 is not in this graph of 4 nodes")]
+fn path_panics_on_unknown_to() {
+    let _ = diamond().path(n(0), n(4));
+}
+
+#[test]
+#[should_panic(expected = "node 4 is not in this graph of 4 nodes")]
+fn path_panics_on_unknown_self_path() {
+    let _ = diamond().path(n(4), n(4));
+}

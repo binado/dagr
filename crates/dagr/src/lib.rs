@@ -328,6 +328,62 @@ impl Dag {
         self.walk_descendants(nodes).collect()
     }
 
+    /// A shortest path from `from` to `to` (inclusive), breaking ties
+    /// lexicographically by ascending [`Node`], or `None` if `to` is not
+    /// reachable from `from`.
+    ///
+    /// When [`Dag::add_edge`] returns [`WouldCycle`], `dag.path(child, parent)`
+    /// returns the existing path that would be closed into a cycle.
+    ///
+    /// ```
+    /// use dagr::{Dag, Node, WouldCycle};
+    ///
+    /// let [a, b, c, d] = [0, 1, 2, 3].map(Node::new);
+    /// let mut dag = Dag::from_edges(4, [(a, b), (a, c), (b, d), (c, d)])?;
+    /// assert_eq!(dag.path(a, d), Some(vec![a, b, d]));
+    /// let Err(WouldCycle { parent, child }) = dag.add_edge(d, a) else {
+    ///     unreachable!();
+    /// };
+    /// assert_eq!(dag.path(child, parent), Some(vec![a, b, d]));
+    /// # Ok::<(), WouldCycle>(())
+    /// ```
+    ///
+    /// # Panics
+    ///
+    /// Panics if `from` or `to` is not in the graph.
+    #[must_use]
+    pub fn path(&self, from: Node, to: Node) -> Option<Vec<Node>> {
+        self.check(from);
+        self.check(to);
+        if from == to {
+            return Some(vec![from]);
+        }
+        let mut prev = vec![None; self.len()];
+        let mut seen = vec![false; self.len()];
+        seen[from.0] = true;
+        let mut queue = VecDeque::from([from]);
+        while let Some(node) = queue.pop_front() {
+            for child in self.children(node) {
+                if std::mem::replace(&mut seen[child.0], true) {
+                    continue;
+                }
+                prev[child.0] = Some(node);
+                if child == to {
+                    let mut path = vec![to];
+                    let mut cur = to;
+                    while let Some(parent) = prev[cur.0] {
+                        path.push(parent);
+                        cur = parent;
+                    }
+                    path.reverse();
+                    return Some(path);
+                }
+                queue.push_back(child);
+            }
+        }
+        None
+    }
+
     /// The nodes not in `done` whose parents are all in `done`, in ascending order.
     ///
     /// ```
