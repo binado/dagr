@@ -49,6 +49,13 @@ cargo test --workspace --all-features
 cargo build --workspace --all-features
 ```
 
+## See also
+
+- [petgraph](https://github.com/petgraph/petgraph) — general-purpose graph
+  library for Rust.
+- [daggy](https://github.com/mitchmindtree/daggy) — directed acyclic graph
+  built on petgraph.
+
 ## License
 
 MIT. See [LICENSE](LICENSE).
