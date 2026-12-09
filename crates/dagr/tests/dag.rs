@@ -7,9 +7,7 @@ fn n(index: usize) -> Node {
 }
 
 fn edges(dag: &Dag) -> Vec<(Node, Node)> {
-    (0..dag.len())
-        .flat_map(|p| dag.children(n(p)).map(move |c| (n(p), c)))
-        .collect()
+    dag.edges().collect()
 }
 
 /// a -> b, a -> c, b -> d, c -> d
@@ -289,12 +287,12 @@ fn subgraph_renumbers_and_keeps_edges_between_kept_nodes() {
         ],
     )
     .unwrap();
-    let (sub, old) = dag.subgraph(&[n(0), n(2), n(3), n(4)].into());
+    let (sub, old) = dag.subgraph([n(4), n(0), n(2), n(3), n(0)]);
     assert_eq!(old, [n(0), n(2), n(3), n(4)]);
     assert_eq!(sub.len(), 4);
     assert_eq!(edges(&sub), [(n(0), n(1)), (n(1), n(3)), (n(2), n(3))]);
 
-    let (empty, old) = dag.subgraph(&BTreeSet::new());
+    let (empty, old) = dag.subgraph([]);
     assert!(empty.is_empty());
     assert_eq!(old, Vec::new());
 }
@@ -352,4 +350,58 @@ fn prune_only_skips_the_pruned_nodes_parents() {
 fn unknown_node_panics() {
     let mut dag = Dag::with_nodes(2);
     let _ = dag.add_edge(n(0), n(2));
+}
+
+#[test]
+fn contains_and_nodes_cover_the_dense_indices() {
+    let dag = Dag::with_nodes(3);
+    assert_eq!(dag.nodes().collect::<Vec<_>>(), [n(0), n(1), n(2)]);
+    assert!(dag.contains(n(2)));
+    assert!(!dag.contains(n(3)));
+    assert_eq!(Dag::new().nodes().count(), 0);
+}
+
+#[test]
+fn edges_are_ascending_and_match_has_edge() {
+    let dag = Dag::from_edges(4, [(n(2), n(3)), (n(0), n(2)), (n(1), n(3)), (n(0), n(1))]).unwrap();
+    assert_eq!(
+        edges(&dag),
+        [(n(0), n(1)), (n(0), n(2)), (n(1), n(3)), (n(2), n(3))]
+    );
+    for parent in dag.nodes() {
+        for child in dag.nodes() {
+            assert_eq!(
+                dag.has_edge(parent, child),
+                edges(&dag).contains(&(parent, child))
+            );
+        }
+    }
+}
+
+#[test]
+#[should_panic(expected = "node 5 is not in this graph of 4 nodes")]
+fn has_edge_panics_on_an_unknown_node() {
+    let _ = diamond().has_edge(n(0), n(5));
+}
+
+#[test]
+fn walk_descendants_yields_each_node_once_on_a_deep_layered_diamond() {
+    let (dag, root, sink) = layered_diamond(20);
+    let walked: Vec<Node> = dag.walk_descendants([root]).collect();
+    assert_eq!(walked.len(), 42);
+    assert_eq!(walked.first(), Some(&root));
+    assert_eq!(walked.last(), Some(&sink));
+    assert_eq!(walked.iter().copied().collect::<BTreeSet<_>>().len(), 42);
+}
+
+#[test]
+fn prune_only_skips_the_pruned_nodes_children() {
+    let dag = diamond();
+    let mut walk = dag.walk_descendants([n(0)]);
+    assert_eq!(walk.next(), Some(n(0)));
+    assert_eq!(walk.next(), Some(n(1)));
+    walk.prune();
+    assert_eq!(walk.next(), Some(n(2)));
+    assert_eq!(walk.next(), Some(n(3)));
+    assert_eq!(walk.next(), None);
 }

@@ -8,7 +8,6 @@ use petgraph::Direction::{self, Incoming, Outgoing};
 use petgraph::acyclic::Acyclic;
 use petgraph::data::Build;
 use petgraph::graph::{DiGraph, NodeIndex};
-use petgraph::visit::EdgeRef;
 
 /// A node of a [`Dag`].
 ///
@@ -160,6 +159,47 @@ impl Dag {
         self.len() == 0
     }
 
+    /// Whether `node` is in the graph, that is, whether its index is below
+    /// [`Dag::len`].
+    #[must_use]
+    pub fn contains(&self, node: Node) -> bool {
+        node.0 < self.len()
+    }
+
+    /// Every node, in ascending order.
+    pub fn nodes(&self) -> impl Iterator<Item = Node> + use<> {
+        (0..self.len()).map(Node)
+    }
+
+    /// Every `(parent, child)` edge, in ascending order.
+    ///
+    /// ```
+    /// use dagr::{Dag, Node};
+    ///
+    /// let [a, b, c] = [0, 1, 2].map(Node::new);
+    /// let dag = Dag::from_edges(3, [(b, c), (a, c), (a, b)])?;
+    /// assert_eq!(dag.edges().collect::<Vec<_>>(), [(a, b), (a, c), (b, c)]);
+    /// # Ok::<(), dagr::WouldCycle>(())
+    /// ```
+    pub fn edges(&self) -> impl Iterator<Item = (Node, Node)> + '_ {
+        self.nodes()
+            .flat_map(move |parent| self.children(parent).map(move |child| (parent, child)))
+    }
+
+    /// Whether there is an edge from `parent` to `child`.
+    ///
+    /// # Panics
+    ///
+    /// Panics if `parent` or `child` is not in the graph.
+    #[must_use]
+    pub fn has_edge(&self, parent: Node, child: Node) -> bool {
+        self.check(parent);
+        self.check(child);
+        self.graph
+            .find_edge(parent.petgraph(), child.petgraph())
+            .is_some()
+    }
+
     /// The direct parents of `node`, in ascending order.
     ///
     /// # Panics
@@ -221,16 +261,7 @@ impl Dag {
     ///
     /// Panics if a given node is not in the graph.
     pub fn descendants(&self, nodes: impl IntoIterator<Item = Node>) -> BTreeSet<Node> {
-        let mut seen = vec![false; self.len()];
-        let mut stack: Vec<Node> = nodes.into_iter().inspect(|&n| self.check(n)).collect();
-        let mut found = BTreeSet::new();
-        while let Some(node) = stack.pop() {
-            if !std::mem::replace(&mut seen[node.0], true) {
-                found.insert(node);
-                stack.extend(self.children(node));
-            }
-        }
-        found
+        self.walk_descendants(nodes).collect()
     }
 
     /// The nodes not in `done` whose parents are all in `done`, in ascending order.
@@ -285,14 +316,14 @@ impl Dag {
 
     /// The graph induced by `keep`, renumbered so that the `i`-th kept node
     /// in ascending order becomes `Node::new(i)`, and the old node for each
-    /// new index.
+    /// new index. Duplicates in `keep` count once.
     ///
     /// ```
     /// use dagr::{Dag, Node};
     ///
     /// let [a, b, c] = [0, 1, 2].map(Node::new);
     /// let dag = Dag::from_edges(3, [(a, b), (a, c)])?;
-    /// let (sub, old) = dag.subgraph(&[a, c].into());
+    /// let (sub, old) = dag.subgraph([a, c]);
     /// assert_eq!(old, [a, c]);
     /// assert_eq!(sub.children(Node::new(0)).collect::<Vec<_>>(), [Node::new(1)]);
     /// # Ok::<(), dagr::WouldCycle>(())
@@ -302,16 +333,16 @@ impl Dag {
     ///
     /// Panics if `keep` holds a node that is not in the graph.
     #[must_use]
-    pub fn subgraph(&self, keep: &BTreeSet<Node>) -> (Dag, Vec<Node>) {
-        let old: Vec<Node> = keep.iter().copied().inspect(|&n| self.check(n)).collect();
+    pub fn subgraph(&self, keep: impl IntoIterator<Item = Node>) -> (Dag, Vec<Node>) {
+        let keep: BTreeSet<Node> = keep.into_iter().inspect(|&n| self.check(n)).collect();
+        let old: Vec<Node> = keep.into_iter().collect();
         let mut new = vec![None; self.len()];
         for (index, node) in old.iter().enumerate() {
             new[node.0] = Some(Node(index));
         }
         let edges = self
-            .graph
-            .edge_references()
-            .filter_map(|edge| Some((new[edge.source().index()]?, new[edge.target().index()]?)));
+            .edges()
+            .filter_map(|(parent, child)| Some((new[parent.0]?, new[child.0]?)));
         let sub = Dag::from_edges(old.len(), edges).expect("a subgraph of a DAG is acyclic");
         (sub, old)
     }
@@ -319,7 +350,7 @@ impl Dag {
     /// A lazy walk over the given nodes and their transitive parents. It
     /// yields each node at most once: the given nodes first, then the rest
     /// breadth first, with each node's parents in ascending order. Call
-    /// [`AncestorWalk::prune`] to skip the parents of the node just yielded.
+    /// [`Walk::prune`] to skip the parents of the node just yielded.
     ///
     /// ```
     /// use dagr::{Dag, Node};
@@ -337,22 +368,33 @@ impl Dag {
     /// # Panics
     ///
     /// Panics if a given node is not in the graph.
-    pub fn walk_ancestors(&self, nodes: impl IntoIterator<Item = Node>) -> AncestorWalk<'_> {
-        let mut walk = AncestorWalk {
-            dag: self,
-            queue: VecDeque::new(),
-            seen: vec![false; self.len()],
-            expand: None,
-        };
-        for node in nodes {
-            self.check(node);
-            walk.discover(node);
-        }
-        walk
+    pub fn walk_ancestors(&self, nodes: impl IntoIterator<Item = Node>) -> Walk<'_> {
+        Walk::new(self, Incoming, nodes)
     }
 
-    fn nodes(&self) -> impl Iterator<Item = Node> + use<> {
-        (0..self.len()).map(Node)
+    /// A lazy walk over the given nodes and their transitive children. It
+    /// yields each node at most once: the given nodes first, then the rest
+    /// breadth first, with each node's children in ascending order. Call
+    /// [`Walk::prune`] to skip the children of the node just yielded.
+    ///
+    /// ```
+    /// use dagr::{Dag, Node};
+    ///
+    /// let [a, b, c] = [0, 1, 2].map(Node::new);
+    /// let dag = Dag::from_edges(3, [(a, b), (b, c)])?;
+    /// let mut walk = dag.walk_descendants([a]);
+    /// assert_eq!(walk.next(), Some(a));
+    /// assert_eq!(walk.next(), Some(b));
+    /// walk.prune();
+    /// assert_eq!(walk.next(), None);
+    /// # Ok::<(), dagr::WouldCycle>(())
+    /// ```
+    ///
+    /// # Panics
+    ///
+    /// Panics if a given node is not in the graph.
+    pub fn walk_descendants(&self, nodes: impl IntoIterator<Item = Node>) -> Walk<'_> {
+        Walk::new(self, Outgoing, nodes)
     }
 
     fn neighbors(&self, node: Node, direction: Direction) -> impl Iterator<Item = Node> + use<> {
@@ -369,7 +411,7 @@ impl Dag {
     #[track_caller]
     fn check(&self, node: Node) {
         assert!(
-            node.0 < self.len(),
+            self.contains(node),
             "node {} is not in this graph of {} nodes",
             node.0,
             self.len()
@@ -377,18 +419,37 @@ impl Dag {
     }
 }
 
-/// A lazy walk over ancestors, returned by [`Dag::walk_ancestors`].
+/// A lazy walk over ancestors or descendants, returned by
+/// [`Dag::walk_ancestors`] and [`Dag::walk_descendants`].
 #[derive(Clone, Debug)]
-pub struct AncestorWalk<'a> {
+pub struct Walk<'a> {
     dag: &'a Dag,
+    direction: Direction,
     queue: VecDeque<Node>,
     seen: Vec<bool>,
     expand: Option<Node>,
 }
 
-impl AncestorWalk<'_> {
-    /// Do not walk into the parents of the node that `next` returned last.
-    /// Before the first `next`, or a second time, this does nothing.
+impl<'a> Walk<'a> {
+    #[track_caller]
+    fn new(dag: &'a Dag, direction: Direction, nodes: impl IntoIterator<Item = Node>) -> Self {
+        let mut walk = Walk {
+            dag,
+            direction,
+            queue: VecDeque::new(),
+            seen: vec![false; dag.len()],
+            expand: None,
+        };
+        for node in nodes {
+            dag.check(node);
+            walk.discover(node);
+        }
+        walk
+    }
+
+    /// Do not walk past the node that `next` returned last: skip its parents
+    /// in an ancestor walk, or its children in a descendant walk. Before the
+    /// first `next`, or a second time, this does nothing.
     pub fn prune(&mut self) {
         self.expand = None;
     }
@@ -400,13 +461,13 @@ impl AncestorWalk<'_> {
     }
 }
 
-impl Iterator for AncestorWalk<'_> {
+impl Iterator for Walk<'_> {
     type Item = Node;
 
     fn next(&mut self) -> Option<Node> {
         if let Some(node) = self.expand.take() {
-            for parent in self.dag.parents(node) {
-                self.discover(parent);
+            for next in self.dag.neighbors(node, self.direction) {
+                self.discover(next);
             }
         }
         let node = self.queue.pop_front()?;
