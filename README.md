@@ -21,6 +21,8 @@ assert_eq!(dag.topological().collect::<Vec<_>>(), [fetch, build]);
 Not provided: node or edge weights, removing nodes or edges, serde support, and
 a CLI. See the [crate README](crates/dagr/README.md) for more.
 
+[Read the guide](https://binado.github.io/dagr/) · [Rust API reference](https://docs.rs/dagr)
+
 ## Setup
 
 Install [Rust](https://rustup.rs/) 1.85 or newer and
@@ -48,6 +50,12 @@ cargo clippy --workspace --all-targets --all-features -- -D warnings
 cargo test --workspace --all-features
 cargo build --workspace --all-features
 ```
+
+## Build the guide
+
+Install [mdBook](https://rust-lang.github.io/mdBook/) with
+`cargo install mdbook --version 0.5.4 --locked`. Run `mise run book` to build
+the guide into `target/book` or `mise run serve` for a local preview.
 
 ## See also
 

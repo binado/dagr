@@ -1,0 +1,12 @@
+[book]
+title = "The dagr Guide"
+description = "A guide to deterministic directed acyclic graphs in Rust."
+src = "docs"
+
+[build]
+build-dir = "target/book"
+
+[output.html]
+git-repository-url = "https://github.com/binado/dagr"
+edit-url-template = "https://github.com/binado/dagr/edit/main/{path}"
+site-url = "/dagr/"

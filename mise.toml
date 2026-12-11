@@ -25,6 +25,12 @@ run = "cargo check --workspace --all-targets --all-features"
 [tasks.doc]
 run = 'RUSTDOCFLAGS="-D warnings" cargo doc --workspace --no-deps --lib'
 
+[tasks.book]
+run = "mdbook build"
+
+[tasks.serve]
+run = "mdbook serve"
+
 [tasks.ci]
 description = "Run formatting, lint, tests, build, and docs"
 run = [
